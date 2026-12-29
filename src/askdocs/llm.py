@@ -67,7 +67,7 @@ class ClaudeLLM:
         try:
             import anthropic
         except ImportError as e:
-            raise LLMError("Claude needs an extra package: pip install 'askdocs[claude]'") from e
+            raise LLMError("Claude needs the anthropic package: pip install anthropic") from e
         self.name = model
         self._sdk = anthropic
         self._client = anthropic.Anthropic()

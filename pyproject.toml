@@ -40,6 +40,8 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 100
+# These files must stay exactly as Homebrew published them.
+extend-exclude = ["evals/corpus"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

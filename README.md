@@ -79,6 +79,8 @@ flowchart LR
 
 ## Benchmarks
 
+### Finding the right passage
+
 The test set is 84 questions about 80 pages of
 [Homebrew's documentation](evals/corpus) (1,527 passages): 72 with an answer in the docs, and 12
 without. Half of the 72 reuse the docs' wording. The other half avoid it on purpose, the way
@@ -107,6 +109,31 @@ higher. Times are from an M1 Pro.
 in the top 5 when the question shares the docs' words, but only 44% when it doesn't. The reranker
 raises that to 61%.
 
+### Answering
+
+`llama3.2:3b`, a small local model, answered all 84 questions from the top 5 passages. Claude read
+each answer and [graded it](evals/results/answer-grades.md) against the labelled passage.
+
+| | Default | `--rerank` |
+|---|---|---|
+| **Correct** | 47 of 72 (65%) | **52 of 72 (72%)** |
+| Wrong | 12 (17%) | 7 (10%) |
+| Said it couldn't find the answer | 13 (18%) | 13 (18%) |
+| Correct when the question shares the docs' words | 33 of 36 | 34 of 36 |
+| Correct when it doesn't | 14 of 36 | 18 of 36 |
+| Refused a question the docs can't answer | 12 of 12 | 12 of 12 |
+| Cites a passage labelled as right | 38 of 72 (53%) | 41 of 72 (57%) |
+| Median time per answer | 21 s | 21 s |
+
+- **Check the cited passage.** About a quarter of the correct answers cite a passage that isn't
+  labelled as right. Sometimes that passage does support the answer; often the model gave the
+  wrong number.
+- **A right citation doesn't make an answer right.** Asked what a setting does *not* stop, the
+  model named the correct command, cited the correct passage and said it *does* stop it.
+- **Reworded questions are the weak spot here too**, mostly because search misses the passage.
+- **It is slow in Docker on a Mac**, where the model can't use the graphics chip. These times are
+  from an M1 Pro. Ollama installed directly on macOS can use it.
+
 ### What didn't work
 
 - **Longer passages.** 2000 characters looked better on dev, but the gain vanished on test, and
@@ -128,13 +155,17 @@ raises that to 61%.
 - An AI model (Claude) wrote the questions and labels, from randomly sampled passages.
 - Some passages that answer a question were missing from the first labels. I added those I found
   by reading the top results, for both sets, before the test run.
-- **Answers are not benchmarked yet.** These numbers cover finding passages. The Ollama and
-  Claude connections are tested against a fake server, not yet with a real model. To measure
-  answers and refusals yourself, run
-  `uv run askdocs eval evals/corpus evals/questions.jsonl --answers`.
+- Claude also graded the answers, so a person might judge some of them differently. Every
+  [answer](evals/results/answers-llama3.2-3b.md) and
+  [grade](evals/results/answer-grades.md) is in the repository.
+- The answer scores cover one small model, run once. The gap between 47 and 52 correct is only
+  5 questions, too few to be sure of. Most of the 12 questions without an answer are about other
+  topics entirely, which makes them easy to refuse.
+- Answers from Claude are not benchmarked. That connection is only tested against a fake server.
 
-To reproduce the tables, run `uv run python evals/benchmark.py` and add `--split test` for the
-second set.
+To reproduce the search table, run `uv run python evals/benchmark.py`, and add `--split test` for
+the second set. For the answers, start Ollama and run `uv run python evals/answers.py`, with and
+without `--rerank`. The *correct* and *wrong* rows are graded by reading, not by the script.
 
 ## Design decisions
 

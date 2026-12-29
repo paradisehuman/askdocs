@@ -15,6 +15,10 @@ services:
 
   ollama:
     image: ollama/ollama
+    environment:
+      # By default it keeps up to 8 GB of past prompts, which can use up all of Docker's memory.
+      # askdocs sends different passages with nearly every question, so they are rarely reused.
+      LLAMA_ARG_CACHE_RAM: "0"
     volumes: [ollama:/root/.ollama]
     healthcheck:
       test: ["CMD", "ollama", "list"]

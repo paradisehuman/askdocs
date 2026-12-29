@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>askdocs</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f7f8f7, #151817);
+    --card: light-dark(#ffffff, #1d2120);
+    --ink: light-dark(#1b2321, #e6ebe9);
+    --muted: light-dark(#5a6663, #9aa8a4);
+    --line: light-dark(#d9dfdd, #333a38);
+    --accent: light-dark(#0b6b57, #5fd0b4);
+    --on-accent: light-dark(#ffffff, #10201c);
+    --warn: light-dark(#8a4b00, #f0b465);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 2rem 0 .75rem; }
+  #status { color: var(--muted); margin: .25rem 0 1.5rem; min-height: 1.55em; }
+  form { display: flex; gap: .5rem; }
+  input { flex: 1; min-width: 0; }
+  input, button { font: inherit; padding: .7rem .9rem; border-radius: .5rem; border: 1px solid var(--line); }
+  input { background: var(--card); color: var(--ink); }
+  form button { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #answer { font-size: 1.1rem; margin-top: 2rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .notice { color: var(--warn); margin-top: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cite { font: inherit; font-size: .8em; font-weight: 600; padding: 0 .4em; margin: 0 .1em; border-radius: .35em; border: 1px solid var(--accent); background: none; color: var(--accent); cursor: pointer; }
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+  li { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .9rem 1rem; }
+  li.cited { border-color: var(--accent); }
+  .where { font-weight: 600; overflow-wrap: anywhere; }
+  .where span { color: var(--accent); margin-right: .4rem; }
+  .heading { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+  pre { font: .88rem/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 0; max-height: 14rem; overflow: auto; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>askdocs</h1>
+  <p id="status"></p>
+  <form id="form">
+    <input id="question" aria-label="Your question" placeholder="Ask a question about your documents" maxlength="2000" autocomplete="off" required autofocus>
+    <button id="submit">Ask</button>
+  </form>
+  <div aria-live="polite">
+    <div id="answer" hidden></div>
+    <div id="notice" class="notice" hidden></div>
+  </div>
+  <section id="sources" hidden>
+    <h2 id="sources-title"></h2>
+    <ol id="passages"></ol>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+// Document text is only ever added as text, never as HTML.
+const make = (tag, className, text = "") => {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+};
+const show = (node, text) => { node.textContent = text ?? ""; node.hidden = !text; };
+
+function goTo(number) {
+  const passage = $(`passage-${number}`);
+  passage.scrollIntoView({ block: "center" });
+  passage.focus({ preventScroll: true });
+}
+
+function showAnswer(text, count) {
+  $("answer").replaceChildren(...text.split(/(\[\d+(?:\s*,\s*\d+)*\])/).flatMap((part) => {
+    if (!/^\[\d/.test(part)) return [part];
+    return part.match(/\d+/g).map((number) => {
+      if (number < 1 || number > count) return `[${number}]`;
+      const link = make("button", "cite", number);
+      link.type = "button";
+      link.setAttribute("aria-label", `Go to passage ${number}`);
+      link.onclick = () => goTo(number);
+      return link;
+    });
+  }));
+  $("answer").hidden = false;
+}
+
+function showPassages(passages, answered) {
+  $("passages").replaceChildren(...passages.map((p) => {
+    const item = make("li", p.cited ? "cited" : "");
+    item.id = `passage-${p.number}`;
+    item.tabIndex = -1;
+    const where = make("div", "where");
+    where.append(make("span", "", p.number), p.location);
+    item.append(where, make("div", "heading", p.heading), make("pre", "", p.text));
+    return item;
+  }));
+  $("sources-title").textContent = answered ? "Passages the model read (cited ones are outlined)" : "Best matching passages";
+  $("sources").hidden = passages.length === 0;
+}
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("submit");
+  button.disabled = true;
+  button.textContent = "Asking…";
+  $("answer").hidden = $("sources").hidden = true;
+  show($("notice"), "");
+  try {
+    const response = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: $("question").value }),
+    });
+    if (!response.ok) throw new Error(`the server replied with status ${response.status}`);
+    const data = await response.json();
+    if (data.answer) showAnswer(data.answer, data.passages.length);
+    show($("notice"), data.error ? `No answer: ${data.error}` : data.warning);
+    showPassages(data.passages, Boolean(data.answer));
+  } catch (error) {
+    show($("notice"), `Something went wrong: ${error.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Ask";
+  }
+});
+
+fetch("/api/status").then((r) => r.json()).then((s) => {
+  $("status").textContent = `${s.folder}: ${s.documents} documents, ${s.passages} passages. Answers by ${s.model}.`;
+}).catch(() => {});
+</script>
+</body>
+</html>

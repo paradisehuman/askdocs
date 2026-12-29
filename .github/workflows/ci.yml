@@ -47,16 +47,19 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    env:
+      DOCS: ${{ github.workspace }}/smoke-test
     steps:
       - uses: actions/checkout@v7
       - run: docker build -t askdocs .
       - name: Search a read-only folder
         run: |
-          mkdir docs && echo "The cafe opens at nine on Sundays." > docs/cafe.txt
-          docker run --rm -v "$PWD/docs:/docs:ro" askdocs search /docs "When does the cafe open?" | tee out.txt
+          mkdir "$DOCS"
+          echo "The cafe opens at nine on Sundays." > "$DOCS/cafe.txt"
+          docker run --rm -v "$DOCS:/docs:ro" askdocs search /docs "When does the cafe open?" | tee out.txt
           grep -q "cafe.txt:1" out.txt
       - name: Serve the web page
         run: |
-          docker run -d --name web -v "$PWD/docs:/docs:ro" -p 127.0.0.1:8000:8000 askdocs
+          docker run -d --name web -v "$DOCS:/docs:ro" -p 127.0.0.1:8000:8000 askdocs
           curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8000/api/status
           docker logs web

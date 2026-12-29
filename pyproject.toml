@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "askdocs"
-version = "0.1.0"
+version = "1.0.0"
 description = "Ask questions about your documents and get answers with sources"
 readme = "README.md"
 license = "MIT"

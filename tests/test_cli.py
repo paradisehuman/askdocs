@@ -25,6 +25,13 @@ def test_search_prints_locations(docs: Path) -> None:
     assert "[1] garden.txt:1" in result.stdout
 
 
+def test_long_lines_fit_the_terminal(docs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COLUMNS", "50")
+    (docs / "long.txt").write_text("zebra " * 40)
+    result = run("search", docs, "zebra", "-k", 1)
+    assert max(len(line) for line in result.stdout.splitlines()) <= 50
+
+
 def test_ask_prints_only_cited_sources(docs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "make_llm", lambda *_: FakeLLM("At nine [1]."))
     result = run("ask", docs, "when does the cafe open on Sundays")

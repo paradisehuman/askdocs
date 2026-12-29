@@ -1,5 +1,6 @@
 """Command line interface."""
 
+import shutil
 import sys
 from enum import StrEnum
 from pathlib import Path
@@ -98,13 +99,14 @@ def _open(folder: Path, embed_model: str, rerank: bool) -> Searcher:
 
 
 def _print_hits(hits: list[tuple[int, Hit]]) -> None:
+    width = max(shutil.get_terminal_size().columns - 5, 40)
     for number, hit in hits:
         typer.echo()
         typer.secho(f"[{number}] {hit.chunk.location}", fg="cyan", bold=True, nl=False)
         typer.secho(f"  {hit.chunk.heading}" if hit.chunk.heading else "", fg="bright_black")
         lines = [line for line in hit.chunk.text.splitlines() if line.strip()]
         for line in lines[:4]:
-            typer.echo(f"    {line[:110]}{'…' if len(line) > 110 else ''}")
+            typer.echo(f"    {line if len(line) <= width else line[: width - 1] + '…'}")
         if len(lines) > 4:
             typer.secho(f"    … {len(lines) - 4} more lines", fg="bright_black")
 

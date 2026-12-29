@@ -18,6 +18,7 @@ from askdocs.evaluate import (
 )
 from askdocs.index import sync
 from askdocs.llm import LLMError, make_llm
+from askdocs.rerank import FastReranker, Reranker
 from askdocs.search import Hit, Searcher
 
 app = typer.Typer(
@@ -51,6 +52,14 @@ ModeOption = Annotated[ModeName, typer.Option(help="How to search.")]
 EmbedModel = Annotated[
     str, typer.Option(envvar="ASKDOCS_EMBED_MODEL", help="Embedding model, from fastembed's list.")
 ]
+RerankOption = Annotated[
+    bool,
+    typer.Option(
+        "--rerank",
+        envvar="ASKDOCS_RERANK",
+        help="Reorder results with a second model: slower, better.",
+    ),
+]
 LLMOption = Annotated[
     Provider, typer.Option("--llm", envvar="ASKDOCS_LLM", help="Where the answering model runs.")
 ]
@@ -65,6 +74,10 @@ def make_embedder(name: str) -> Embedder:
     return FastEmbedder(name)
 
 
+def make_reranker() -> Reranker:
+    return FastReranker()
+
+
 def _note(message: str) -> None:
     typer.secho(message, fg="bright_black", err=True)
 
@@ -74,14 +87,14 @@ def _fail(message: str) -> NoReturn:
     raise typer.Exit(1)
 
 
-def _open(folder: Path, embed_model: str) -> Searcher:
+def _open(folder: Path, embed_model: str, rerank: bool) -> Searcher:
     embedder = make_embedder(embed_model)
     index, report = sync(folder, embedder, on_file=lambda source: _note(f"Indexing {source}"))
     for source, reason in report.failed.items():
         typer.secho(f"Skipped {source}: {reason}", fg="yellow", err=True)
     if not index.chunks:
         _fail(f"no text found in {folder}; askdocs reads .md, .txt and .pdf files")
-    return Searcher(index, embedder)
+    return Searcher(index, embedder, make_reranker() if rerank else None)
 
 
 def _print_hits(hits: list[tuple[int, Hit]]) -> None:
@@ -102,10 +115,11 @@ def search(
     question: QuestionText,
     top: Top = 5,
     mode: ModeOption = ModeName.hybrid,
+    rerank: RerankOption = False,
     embed_model: EmbedModel = DEFAULT_EMBED_MODEL,
 ) -> None:
     """Show the passages that best match a question. Needs no language model."""
-    hits = _open(folder, embed_model).search(question, top, mode.value)
+    hits = _open(folder, embed_model, rerank).search(question, top, mode.value)
     if not hits:
         _fail("nothing matched")
     _print_hits(list(enumerate(hits, 1)))
@@ -119,10 +133,11 @@ def ask(
     mode: ModeOption = ModeName.hybrid,
     llm: LLMOption = Provider.ollama,
     model: ModelOption = None,
+    rerank: RerankOption = False,
     embed_model: EmbedModel = DEFAULT_EMBED_MODEL,
 ) -> None:
     """Answer a question and show the passages the answer came from."""
-    hits = _open(folder, embed_model).search(question, top, mode.value)
+    hits = _open(folder, embed_model, rerank).search(question, top, mode.value)
     try:
         answer = answer_question(question, hits, make_llm(llm.value, model))
     except LLMError as e:
@@ -142,6 +157,7 @@ def serve(
     port: Annotated[int, typer.Option(min=1, max=65535)] = 8000,
     llm: LLMOption = Provider.ollama,
     model: ModelOption = None,
+    rerank: RerankOption = False,
     embed_model: EmbedModel = DEFAULT_EMBED_MODEL,
 ) -> None:
     """Open a web page for asking questions."""
@@ -153,7 +169,7 @@ def serve(
         answering_model = make_llm(llm.value, model)
     except LLMError as e:
         _fail(str(e))
-    searcher = _open(folder, embed_model)
+    searcher = _open(folder, embed_model, rerank)
     uvicorn.run(
         create_app(searcher, answering_model, folder.resolve().name, host=host),
         host=host,
@@ -178,6 +194,7 @@ def eval_(
     top: Top = 5,
     llm: LLMOption = Provider.ollama,
     model: ModelOption = None,
+    rerank: RerankOption = False,
     embed_model: EmbedModel = DEFAULT_EMBED_MODEL,
 ) -> None:
     """Measure accuracy with a file of test questions."""
@@ -188,9 +205,11 @@ def eval_(
     questions = [q for q in questions if split is None or q.split == split]
     if not any(q.evidence for q in questions):
         _fail("no questions with evidence to score")
-    searcher = _open(folder, embed_model)
+    searcher = _open(folder, embed_model, rerank)
     report = evaluate_retrieval(searcher, questions, mode.value)
-    typer.echo(f"Retrieval ({mode.value}, {report.questions} questions)")
+    typer.echo(
+        f"Retrieval ({mode.value}{' + reranker' if rerank else ''}, {report.questions} questions)"
+    )
     for k, rate in report.hit_rate.items():
         typer.echo(f"  hit@{k:<3} {rate:6.1%}")
     typer.echo(f"  MRR@10  {report.mrr:.3f}")

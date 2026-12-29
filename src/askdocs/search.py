@@ -13,12 +13,14 @@ from numpy.typing import NDArray
 from askdocs.chunker import Chunk
 from askdocs.embedder import Embedder
 from askdocs.index import Index
+from askdocs.rerank import Reranker
 
 Mode = Literal["hybrid", "vector", "keyword"]
 MODES: tuple[Mode, ...] = get_args(Mode)
 
 _WORD = re.compile(r"\w+")
 _CANDIDATES = 50
+_RERANK_POOL = 20
 _RRF_K = 60
 
 
@@ -57,10 +59,11 @@ class KeywordIndex:
 
 
 class Searcher:
-    def __init__(self, index: Index, embedder: Embedder) -> None:
+    def __init__(self, index: Index, embedder: Embedder, reranker: Reranker | None = None) -> None:
         self.chunks = index.chunks
         self._vectors = index.vectors
         self._embedder = embedder
+        self._reranker = reranker
         self._keywords = KeywordIndex([c.search_text for c in index.chunks])
 
     def search(self, query: str, k: int = 5, mode: Mode = "hybrid") -> list[Hit]:
@@ -70,9 +73,13 @@ class Searcher:
         if mode in ("hybrid", "vector"):
             rankings.append(_top(self._vectors @ self._embedder.embed_query(query), _CANDIDATES))
         if mode in ("hybrid", "keyword"):
-            scores = self._keywords.scores(query)
-            rankings.append([(i, s) for i, s in _top(scores, _CANDIDATES) if s > 0])
+            keyword_scores = self._keywords.scores(query)
+            rankings.append([(i, s) for i, s in _top(keyword_scores, _CANDIDATES) if s > 0])
         ranked = rankings[0] if len(rankings) == 1 else _fuse(rankings)
+        if self._reranker and ranked:
+            pool = [i for i, _ in ranked[: max(k, _RERANK_POOL)]]
+            scores = self._reranker.scores(query, [self.chunks[i].search_text for i in pool])
+            ranked = sorted(zip(pool, scores, strict=True), key=lambda item: -item[1])
         return [Hit(self.chunks[i], score) for i, score in ranked[:k]]
 
 

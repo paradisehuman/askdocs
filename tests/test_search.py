@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -50,3 +51,18 @@ def test_bm25_matches_a_hand_computed_value() -> None:
 def test_fusion_prefers_passages_both_searches_found() -> None:
     fused = _fuse([[(1, 0.9), (2, 0.8)], [(3, 12.0), (2, 11.0)]])
     assert fused[0][0] == 2
+
+
+class LastFirst:
+    """Prefers texts it is given later, so the order visibly changes."""
+
+    def scores(self, query: str, texts: Sequence[str]) -> list[float]:
+        return [float(i) for i in range(len(texts))]
+
+
+def test_reranker_reorders_more_results_than_requested(embedder: FakeEmbedder) -> None:
+    chunks = [Chunk("a.txt", "apple " * i, i, i) for i in range(1, 9)]
+    index = Index(chunks, embedder.embed_passages([c.text for c in chunks]))
+    plain = Searcher(index, embedder).search("apple", k=8)
+    reranked = Searcher(index, embedder, LastFirst()).search("apple", k=3)
+    assert [h.chunk for h in reranked] == [h.chunk for h in reversed(plain)][:3]

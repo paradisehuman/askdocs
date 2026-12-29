@@ -102,7 +102,7 @@ function showPassages(passages, answered) {
     item.append(where, make("div", "heading", p.heading), make("pre", "", p.text));
     return item;
   }));
-  $("sources-title").textContent = answered ? "Passages used" : "Best matching passages";
+  $("sources-title").textContent = answered ? "Passages the model read (cited ones are outlined)" : "Best matching passages";
   $("sources").hidden = passages.length === 0;
 }
 
